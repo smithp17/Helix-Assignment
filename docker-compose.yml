@@ -1,0 +1,40 @@
+version: "3.9"
+
+services:
+  srop:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
+      - DATABASE_URL=sqlite+aiosqlite:///./data/helix.db
+      - CHROMA_PATH=./data/chroma
+      - LLM_MODEL=gemini-2.0-flash
+      - EMBEDDING_MODEL=models/text-embedding-004
+      - LLM_TIMEOUT_SECONDS=30
+    volumes:
+      # Persist SQLite DB and ChromaDB across container restarts
+      - srop_data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  ingest:
+    build: .
+    # One-shot service: ingest docs then exit
+    command: python -m app.rag.ingest --path /app/docs
+    environment:
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
+      - CHROMA_PATH=./data/chroma
+      - EMBEDDING_MODEL=models/text-embedding-004
+    volumes:
+      - srop_data:/app/data
+    profiles:
+      - ingest
+
+volumes:
+  srop_data:
