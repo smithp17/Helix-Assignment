@@ -1,4 +1,8 @@
-"""EscalationAgent: creates support tickets (Extension E2)."""
+"""EscalationAgent: creates support tickets (Extension E2).
+
+E2 requirement: ticket_id is stored in ADK session state after creation so
+follow-up turns can reference it via {last_ticket_id} in agent instructions.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +11,7 @@ import logging
 from datetime import datetime, timezone
 
 from google.adk.agents import LlmAgent
-from sqlalchemy import insert
+from google.adk.tools.tool_context import ToolContext
 
 from app.config import settings
 
@@ -23,13 +27,19 @@ def set_db_session_factory(factory) -> None:  # type: ignore[type-arg]
     _db_session_factory = factory
 
 
-def create_ticket(user_id: str, summary: str, priority: str = "medium") -> dict:
+def create_ticket(
+    user_id: str,
+    summary: str,
+    priority: str = "medium",
+    tool_context: ToolContext | None = None,
+) -> dict:
     """Create a support ticket and return the ticket ID.
 
     Args:
         user_id: The user requesting support.
         summary: Brief description of the issue.
         priority: One of 'low', 'medium', 'high', 'critical' (default 'medium').
+        tool_context: ADK tool context — used to persist ticket_id in session state.
 
     Returns:
         Dict with ticket_id, status, and created_at.
@@ -38,11 +48,17 @@ def create_ticket(user_id: str, summary: str, priority: str = "medium") -> dict:
     if priority not in valid_priorities:
         priority = "medium"
 
-    # Write to DB synchronously inside a new event-loop-safe call.
-    # We use asyncio.get_event_loop().run_until_complete only when there is
-    # no running loop (e.g. in tests).  When called from an async context via
-    # ADK, we use a thread executor to avoid blocking.
     ticket_id = _write_ticket_sync(user_id, summary, priority)
+
+    # Store ticket_id in ADK session state (E2 requirement) so follow-up turns
+    # can reference {last_ticket_id} without the user repeating themselves.
+    if tool_context is not None:
+        try:
+            tool_context.state["last_ticket_id"] = ticket_id
+            tool_context.state["last_ticket_priority"] = priority
+        except Exception:
+            log.debug("Could not write ticket_id to session state", exc_info=True)
+
     return {
         "ticket_id": ticket_id,
         "status": "open",
@@ -95,6 +111,10 @@ def _write_ticket_sync(user_id: str, summary: str, priority: str) -> str:
 ESCALATION_INSTRUCTION = """You are the Helix Escalation Agent — you create support tickets for issues
 that need human attention.
 
+SESSION CONTEXT (do not ask the user for this):
+- User ID: {user_id}
+- Last ticket created: {last_ticket_id}
+
 When a user asks to raise a ticket, report a bug, or requests human support:
 1. Collect or infer a clear summary of the issue from the conversation.
 2. Determine the appropriate priority:
@@ -105,7 +125,7 @@ When a user asks to raise a ticket, report a bug, or requests human support:
 3. Call create_ticket with user_id={user_id}, summary, and priority.
 4. Share the ticket ID with the user and set expectations on response time.
 
-The user's ID is {user_id}.  Never ask for it.
+If {last_ticket_id} is already set, mention it when the user asks about their ticket.
 """
 
 escalation_agent = LlmAgent(

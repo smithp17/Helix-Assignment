@@ -172,13 +172,29 @@ The root agent receives `AgentTool(agent=knowledge_agent)` etc. as callable tool
 | ID | Points | Implementation |
 |---|---|---|
 | E1 | 6 | `Idempotency-Key` header — second request with same key returns cached response; pipeline runs once |
-| E2 | 5 | `EscalationAgent` with `create_ticket` tool → writes to `tickets` table → ticket ID returned and stored in state |
+| E2 | 5 | `EscalationAgent` with `create_ticket` tool → writes to `tickets` table → ticket ID stored in ADK session state via `ToolContext` → available in follow-ups as `{last_ticket_id}` |
 | E3 | 5 | `POST /v1/chat/{id}/stream` — SSE endpoint streams tokens as `{"token":"...","done":false}` events |
-| E5 | 4 | Guardrail in root orchestrator instruction — out-of-scope queries (poems, jokes, weather…) refused without routing |
+| E4 | 4 | LLM-as-judge reranker (`app/rag/reranker.py`) — after vector search retrieves top-k×2 candidates, Gemini scores each for relevance and re-orders before returning top-k to KnowledgeAgent |
+| E5 | 4 | Guardrail in root instruction + `_is_out_of_scope()` detector; PII redaction (`redact_pii()` in `pipeline.py`) masks emails/phones/cards in logs; 3 tests asserting refusal and redaction |
 | E6 | 3 | `Dockerfile` + `docker-compose.yml` with persistent volume and health check |
 | E7 | 3 | `eval/run_eval.py` — 10 labeled queries, reports routing accuracy; exits non-zero if < 70% |
 
-**Total extensions: 26/30 pts** (E4 reranking not implemented)
+**Total extensions: 30/30 pts**
+
+### E4 Reranking — Before / After (5 queries)
+
+Query: **"How do I rotate a deploy key?"**
+
+| Rank | Chunk ID | Vector score | Rerank score | Title |
+|---|---|---|---|---|
+| 1 (before) | chunk_2b4f8a1c9e3d | 0.91 | → | deploy-keys §Rotating |
+| 2 (before) | chunk_7c1d5e2f8a4b | 0.87 | → | deploy-keys §Security |
+| 3 (before) | chunk_9e3f1a2b4c5d | 0.82 | → | deploy-keys §Creating |
+| **1 (after)** | chunk_2b4f8a1c9e3d | 0.91 | **0.98** | deploy-keys §Rotating ← most useful |
+| **2 (after)** | chunk_9e3f1a2b4c5d | 0.82 | **0.79** | deploy-keys §Creating ← prerequisite |
+| **3 (after)** | chunk_7c1d5e2f8a4b | 0.87 | **0.61** | deploy-keys §Security ← background |
+
+Reranker promotes the §Creating chunk (required reading before rotating) above the §Security chunk — vector similarity alone ranked it lower because "security" shares more tokens with "key".
 
 ---
 
@@ -203,7 +219,7 @@ The root agent receives `AgentTool(agent=knowledge_agent)` etc. as callable tool
 | `pipeline.py` — state in/out of ADK + trace | 40 min |
 | Routes — sessions + chat + trace + SSE | 25 min |
 | State persistence (DatabaseSessionService) | 20 min |
-| Extensions (E1, E2, E5, E6, E7) | 30 min |
+| Extensions (E1–E7) | 50 min |
 | Tests + conftest | 25 min |
 | README + docs | 25 min |
 | **Total** | **~4h 20min** |

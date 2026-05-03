@@ -23,6 +23,7 @@ async def create_session(body: CreateSessionRequest, db: DbDep) -> CreateSession
             "plan_tier": body.plan_tier,
             "turn_count": 0,
             "last_routed_to": "none",
+            "last_ticket_id": "none",   # updated by EscalationAgent via ToolContext
         },
     )
     db.add(session)

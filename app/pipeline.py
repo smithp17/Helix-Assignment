@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -28,6 +29,24 @@ from app.db.models import AgentTrace, Message, Session
 log = logging.getLogger(__name__)
 
 APP_NAME = settings.APP_NAME
+
+# ── PII redaction (Extension E5) ─────────────────────────────────────────────
+# Mask common PII patterns before writing user content to logs.
+
+_PII_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b"), "[EMAIL]"),
+    (re.compile(r"\b(?:\+?\d[\d\s\-().]{7,}\d)\b"), "[PHONE]"),
+    (re.compile(r"\b\d{4}[- ]?\d{4}[- ]?\d{4}[- ]?\d{4}\b"), "[CARD]"),
+    (re.compile(r"\b(?:ssn|social security)[:\s]*\d{3}-?\d{2}-?\d{4}\b", re.I), "[SSN]"),
+    (re.compile(r"\b\d{9}\b"), "[ID_NUMBER]"),
+]
+
+
+def redact_pii(text: str) -> str:
+    """Replace recognised PII patterns with safe placeholders before logging."""
+    for pattern, placeholder in _PII_PATTERNS:
+        text = pattern.sub(placeholder, text)
+    return text
 
 # ── ADK session service (persistent — survives restarts) ──────────────────────
 # Shares the same SQLite file as our application DB so there is only one file
@@ -237,6 +256,8 @@ async def run_pipeline(
     latency_ms = (time.monotonic() - start) * 1000
 
     # ── 3. Persist messages ──────────────────────────────────────────────────
+    log.debug("Turn complete: session=%s routed_to=%s msg=%s",
+              session.id, routed_to, redact_pii(user_message[:120]))
     db.add(Message(session_id=session.id, role="user", content=user_message))
     db.add(Message(session_id=session.id, role="assistant", content=reply))
 

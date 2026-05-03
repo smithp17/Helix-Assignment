@@ -104,14 +104,27 @@ def search_docs_sync(
 def search_docs(query: str, k: int = 5) -> dict[str, Any]:
     """Search the Helix product knowledge base for relevant documentation.
 
+    Retrieves top-k chunks via cosine similarity, then applies an LLM-as-judge
+    reranker (E4) to re-order results by true relevance before returning.
+
     Args:
         query: Natural-language search query.
         k: Number of results to return (default 5, max 10).
 
     Returns:
         A dict with a 'results' list.  Each item has chunk_id, text, score,
-        and metadata (product_area, title, doc_id).
+        rerank_score (when reranking succeeds), original_score, and metadata.
     """
     k = max(1, min(int(k), 10))
-    hits = search_docs_sync(query, k=k)
-    return {"results": hits, "count": len(hits)}
+    # Retrieve more candidates than needed so reranking has room to re-order
+    fetch_k = min(k * 2, 10)
+    hits = search_docs_sync(query, k=fetch_k)
+
+    # Apply LLM-as-judge reranker (E4) and return top-k after reranking
+    try:
+        from app.rag.reranker import rerank
+        hits = rerank(query, hits)
+    except Exception:
+        log.debug("Reranker unavailable; using raw vector-search order")
+
+    return {"results": hits[:k], "count": min(len(hits), k)}

@@ -194,3 +194,68 @@ async def test_healthz(client):
     resp = await client.get("/healthz")
     assert resp.status_code == 200
     assert resp.json()["status"] == "ok"
+
+
+# ── E5 Guardrail tests ────────────────────────────────────────────────────────
+
+def test_out_of_scope_detector():
+    """E5: _is_out_of_scope correctly flags non-Helix queries."""
+    from app.agents.orchestrator import _is_out_of_scope
+
+    assert _is_out_of_scope("write me a poem about robots") is True
+    assert _is_out_of_scope("tell me a joke") is True
+    assert _is_out_of_scope("what's the weather in Mumbai") is True
+    assert _is_out_of_scope("give me a recipe for pasta") is True
+    # In-scope queries must NOT be flagged
+    assert _is_out_of_scope("How do I rotate a deploy key?") is False
+    assert _is_out_of_scope("Show me my last 3 failed builds") is False
+    assert _is_out_of_scope("Create a support ticket for my issue") is False
+
+
+@pytest.mark.asyncio
+async def test_guardrail_refuses_out_of_scope(client):
+    """E5: When orchestrator returns a refusal, the API surfaces it correctly.
+
+    The pipeline is mocked to return the exact refusal phrase the root_agent
+    instruction mandates for out-of-scope messages.  We assert:
+    - HTTP 200 (not an error — refusal is a valid response)
+    - routed_to == "direct" (no sub-agent was called)
+    - reply contains the refusal phrase
+    """
+    create_resp = await client.post(
+        "/v1/sessions",
+        json={"user_id": "user_guardrail_test", "plan_tier": "free"},
+    )
+    assert create_resp.status_code == 201
+    session_id = create_resp.json()["session_id"]
+
+    refusal = (
+        "I'm focused on Helix support. I can help with product questions, "
+        "your build history, or creating support tickets."
+    )
+
+    with patch(
+        "app.api.routes.chat.run_pipeline",
+        new_callable=AsyncMock,
+        return_value=_make_pipeline_result(routed_to="direct", reply=refusal),
+    ):
+        resp = await client.post(
+            f"/v1/chat/{session_id}",
+            json={"message": "write me a poem about robots"},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["routed_to"] == "direct"
+    assert "Helix support" in body["reply"]
+
+
+def test_pii_redaction():
+    """E5: PII patterns are masked before being written to logs."""
+    from app.pipeline import redact_pii
+
+    assert "[EMAIL]" in redact_pii("contact me at alice@example.com")
+    assert "[PHONE]" in redact_pii("call me on +1 415-555-0123")
+    assert "[CARD]" in redact_pii("my card is 4111 1111 1111 1111")
+    # Non-PII text is unchanged
+    assert redact_pii("How do I rotate a deploy key?") == "How do I rotate a deploy key?"
