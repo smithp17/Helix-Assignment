@@ -8,8 +8,8 @@ from functools import lru_cache
 from typing import Any
 
 import chromadb
-import google.generativeai as genai
 from chromadb.config import Settings
+from google import genai
 
 log = logging.getLogger(__name__)
 
@@ -30,17 +30,13 @@ def _get_collection(chroma_path: str) -> chromadb.Collection:
     )
 
 
-def _embed_query(text: str, model: str) -> list[float]:
-    result = genai.embed_content(
+def _embed_query(text: str, model: str, client: genai.Client) -> list[float]:
+    result = client.models.embed_content(
         model=model,
-        content=text,
-        task_type="retrieval_query",
+        contents=text,
+        config={"task_type": "RETRIEVAL_QUERY"},
     )
-    emb = result.get("embedding") or result.get("embeddings") or []
-    # Flatten if returned as list-of-list
-    if emb and isinstance(emb[0], list):
-        emb = emb[0]
-    return emb  # type: ignore[return-value]
+    return result.embeddings[0].values  # type: ignore[return-value]
 
 
 # ── Core search function ───────────────────────────────────────────────────────
@@ -61,14 +57,12 @@ def search_docs_sync(
     chroma_path = chroma_path or settings.CHROMA_PATH
     embedding_model = embedding_model or settings.EMBEDDING_MODEL
     api_key = os.getenv("GOOGLE_API_KEY", settings.GOOGLE_API_KEY)
-
-    if api_key:
-        genai.configure(api_key=api_key)
+    client = genai.Client(api_key=api_key)
 
     collection = _get_collection(chroma_path)
 
     try:
-        query_embedding = _embed_query(query, embedding_model)
+        query_embedding = _embed_query(query, embedding_model, client)
     except Exception:
         log.exception("Embedding query failed; returning empty results")
         return []

@@ -120,7 +120,7 @@ async def chat_stream(
         adk_session_id = await _ensure_adk_session(session)
         if session.adk_session_id != adk_session_id:
             session.adk_session_id = adk_session_id
-            await db.flush()
+            # Deferred: committed together with messages/trace after streaming.
 
         reply_parts: list[str] = []
         routed_to = "direct"

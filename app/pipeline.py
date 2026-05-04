@@ -240,7 +240,9 @@ async def run_pipeline(
     adk_session_id = await _ensure_adk_session(session)
     if session.adk_session_id != adk_session_id:
         session.adk_session_id = adk_session_id
-        await db.flush()
+        # Do NOT flush here — flushing opens a write transaction that would be
+        # held open across the entire ADK turn, conflicting with ADK's own
+        # writes. The change is committed together with messages and trace below.
 
     # ── 2. Run ADK (with timeout) ────────────────────────────────────────────
     from app.api.exceptions import UpstreamTimeoutError

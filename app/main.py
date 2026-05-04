@@ -10,6 +10,7 @@ from pathlib import Path
 import google.generativeai as genai
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app.api.models import HealthResponse
 from app.api.routes import chat, sessions, traces
@@ -37,6 +38,15 @@ async def lifespan(app: FastAPI):
 
     # Create application DB tables
     async with engine.begin() as conn:
+        # Drop the legacy `sessions` table if it was created with our old app
+        # schema (before we renamed to app_sessions).  ADK owns the `sessions`
+        # table now; keeping a stale copy with the wrong schema breaks inserts.
+        result = await conn.execute(text("PRAGMA table_info(sessions)"))
+        cols = {row[1] for row in result}
+        if cols and "app_name" not in cols:
+            await conn.execute(text("DROP TABLE IF EXISTS sessions"))
+            log.info("Dropped legacy sessions table (schema mismatch)")
+
         await conn.run_sync(Base.metadata.create_all)
     log.info("Database tables ready")
 

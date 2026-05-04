@@ -13,7 +13,7 @@ def _uuid() -> str:
 
 
 class Session(Base):
-    __tablename__ = "sessions"
+    __tablename__ = "app_sessions"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(String(255), nullable=False)

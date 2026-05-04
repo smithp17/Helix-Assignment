@@ -9,8 +9,8 @@ class Settings(BaseSettings):
     CHROMA_PATH: str = "./data/chroma"
     APP_NAME: str = "srop"
     LLM_TIMEOUT_SECONDS: float = 30.0
-    LLM_MODEL: str = "gemini-2.0-flash"
-    EMBEDDING_MODEL: str = "models/text-embedding-004"
+    LLM_MODEL: str = "gemini-2.5-flash"
+    EMBEDDING_MODEL: str = "gemini-embedding-001"
 
 
 settings = Settings()

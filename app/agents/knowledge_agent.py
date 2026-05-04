@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from google.adk.agents import LlmAgent
 
-from app.config import settings
+from app.agents._model import make_llm
 from app.rag.search import search_docs
 
 KNOWLEDGE_INSTRUCTION = """You are the Helix Knowledge Agent — a specialist in Helix product documentation.
@@ -24,7 +24,7 @@ Never fabricate product features or steps not found in the retrieved chunks.
 
 knowledge_agent = LlmAgent(
     name="knowledge_agent",
-    model=settings.LLM_MODEL,
+    model=make_llm(),
     instruction=KNOWLEDGE_INSTRUCTION,
     tools=[search_docs],
     description="Answers questions about Helix features and documentation using RAG search.",

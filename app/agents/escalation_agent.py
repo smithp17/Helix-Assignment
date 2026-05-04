@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from google.adk.agents import LlmAgent
 from google.adk.tools.tool_context import ToolContext
 
-from app.config import settings
+from app.agents._model import make_llm
 
 log = logging.getLogger(__name__)
 
@@ -130,7 +130,7 @@ If {last_ticket_id} is already set, mention it when the user asks about their ti
 
 escalation_agent = LlmAgent(
     name="escalation_agent",
-    model=settings.LLM_MODEL,
+    model=make_llm(),
     instruction=ESCALATION_INSTRUCTION,
     tools=[create_ticket],
     description="Creates support tickets for issues requiring human attention.",

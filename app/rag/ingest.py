@@ -1,6 +1,6 @@
 """CLI: python -m app.rag.ingest --path docs/
 
-Chunks all .md files, embeds them with Google text-embedding-004,
+Chunks all .md files, embeds them with Google gemini-embedding-001,
 and upserts into ChromaDB.  Re-running is idempotent (stable chunk IDs).
 """
 
@@ -15,8 +15,8 @@ import sys
 from pathlib import Path
 
 import chromadb
-import google.generativeai as genai
 from chromadb.config import Settings
+from google import genai
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 log = logging.getLogger(__name__)
@@ -49,12 +49,7 @@ def _chunk_text(
     chunk_size: int = CHUNK_SIZE,
     overlap: int = OVERLAP,
 ) -> list[dict[str, str]]:
-    """Split *text* into overlapping word-window chunks.
-
-    Chunk strategy: fixed-size word windows with overlap.  Word windows keep
-    chunk boundaries language-agnostic and avoid breaking mid-sentence more
-    often than token-based splitting while staying simple to audit.
-    """
+    """Split *text* into overlapping word-window chunks."""
     words = text.split()
     if not words:
         return []
@@ -65,31 +60,26 @@ def _chunk_text(
         if not window:
             break
         body = " ".join(window)
-        # Deterministic ID: hash of (doc_id, chunk_index) → re-ingest is safe
         chunk_id = "chunk_" + hashlib.sha256(f"{doc_id}:{idx}".encode()).hexdigest()[:12]
         chunks.append({"id": chunk_id, "text": body, "doc_id": doc_id, "index": str(idx)})
     return chunks
 
 
-def _embed_batch(texts: list[str], model: str) -> list[list[float]]:
-    result = genai.embed_content(
+def _embed_batch(texts: list[str], model: str, client: genai.Client) -> list[list[float]]:
+    result = client.models.embed_content(
         model=model,
-        content=texts,
-        task_type="retrieval_document",
+        contents=texts,
+        config={"task_type": "RETRIEVAL_DOCUMENT"},
     )
-    embs = result.get("embedding") or result.get("embeddings") or []
-    # google-generativeai returns a list of lists when input is a list
-    if embs and isinstance(embs[0], float):
-        embs = [embs]  # single item was returned flat
-    return embs  # type: ignore[return-value]
+    return [e.values for e in result.embeddings]
 
 
 def _get_collection(chroma_path: str) -> chromadb.Collection:
-    client = chromadb.PersistentClient(
+    chroma_client = chromadb.PersistentClient(
         path=chroma_path,
         settings=Settings(anonymized_telemetry=False),
     )
-    return client.get_or_create_collection(
+    return chroma_client.get_or_create_collection(
         name=COLLECTION_NAME,
         metadata={"hnsw:space": "cosine"},
     )
@@ -98,16 +88,13 @@ def _get_collection(chroma_path: str) -> chromadb.Collection:
 # ── Main ingestion logic ───────────────────────────────────────────────────────
 
 def ingest(docs_path: str, chroma_path: str, embedding_model: str) -> int:
-    """Ingest all .md files under *docs_path* into ChromaDB.
-
-    Returns the total number of chunks upserted.
-    """
+    """Ingest all .md files under *docs_path* into ChromaDB."""
     api_key = os.getenv("GOOGLE_API_KEY", "")
     if not api_key:
         log.error("GOOGLE_API_KEY is not set")
         sys.exit(1)
-    genai.configure(api_key=api_key)
 
+    client = genai.Client(api_key=api_key)
     collection = _get_collection(chroma_path)
     md_files = list(Path(docs_path).rglob("*.md"))
     if not md_files:
@@ -127,11 +114,10 @@ def ingest(docs_path: str, chroma_path: str, embedding_model: str) -> int:
 
         log.info("Ingesting %s → %d chunks", md_path.name, len(chunks))
 
-        # Batch embed
         for batch_start in range(0, len(chunks), BATCH_SIZE):
             batch = chunks[batch_start : batch_start + BATCH_SIZE]
             texts = [c["text"] for c in batch]
-            embeddings = _embed_batch(texts, embedding_model)
+            embeddings = _embed_batch(texts, embedding_model, client)
 
             metadatas = [
                 {
@@ -158,7 +144,7 @@ def ingest(docs_path: str, chroma_path: str, embedding_model: str) -> int:
 # ── CLI entry point ────────────────────────────────────────────────────────────
 
 def main() -> None:
-    from app.config import settings  # import here to avoid circular at module level
+    from app.config import settings
 
     parser = argparse.ArgumentParser(description="Ingest Helix docs into ChromaDB")
     parser.add_argument("--path", default="docs/", help="Directory containing .md files")

@@ -37,7 +37,8 @@ POST /v1/chat/{session_id}
 ### Prerequisites
 
 - Python 3.11+
-- A Google API key with Gemini + Embeddings access (get one at [aistudio.google.com](https://aistudio.google.com))
+- A Google API key with Gemini + Embeddings access — **requires a paid/billing-enabled project** (get one at [aistudio.google.com](https://aistudio.google.com)). New accounts without billing will hit `limit: 0` quota errors.
+- Models used: `gemini-2.5-flash` (LLM) · `gemini-embedding-001` (embeddings)
 
 ### 1. Clone & install
 
@@ -55,9 +56,16 @@ pip install -r requirements.txt
 
 ### 2. Configure
 
+Create a `.env` file in the project root:
+
 ```bash
-cp .env.example .env
-# Edit .env and set GOOGLE_API_KEY=<your-key>
+GOOGLE_API_KEY=<your-key>
+DATABASE_URL=sqlite+aiosqlite:///./data/helix.db
+CHROMA_PATH=./data/chroma
+APP_NAME=srop
+LLM_TIMEOUT_SECONDS=30
+LLM_MODEL=gemini-2.5-flash
+EMBEDDING_MODEL=gemini-embedding-001
 ```
 
 ### 3. Ingest docs
@@ -85,9 +93,7 @@ pytest -q
 ## Docker Deployment
 
 ```bash
-# Copy and fill in your key
-cp .env.example .env
-# GOOGLE_API_KEY=...
+# Create .env with your key (see Configure step above)
 
 # Ingest docs into the shared volume first
 docker compose --profile ingest run ingest
@@ -202,7 +208,7 @@ Reranker promotes the §Creating chunk (required reading before rotating) above 
 
 - **Mock account data**: `AccountAgent` returns deterministic random builds. In production, these tools would call the Helix internal API.
 - **Embedding cost**: Every chat turn that hits `KnowledgeAgent` calls the Google Embeddings API. Caching frequent queries would reduce costs.
-- **SQLite concurrency**: Suitable for development and demos. For production load, swap `DATABASE_URL` to PostgreSQL via `asyncpg`.
+- **SQLite concurrency**: WAL journal mode is enabled at startup and both engines use a 30-second busy timeout, which handles typical dev/demo load. For production, swap `DATABASE_URL` to PostgreSQL via `asyncpg`.
 - **No migrations**: `create_all` on startup. Schema changes require dropping and recreating the DB in dev.
 - **Streaming partial state**: The SSE endpoint persists the trace after the stream ends. If the client disconnects mid-stream, the trace is written correctly but the message pair is also saved.
 

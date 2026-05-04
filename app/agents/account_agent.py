@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from google.adk.agents import LlmAgent
 
-from app.config import settings
+from app.agents._model import make_llm
 
 # ── Mock data layer ────────────────────────────────────────────────────────────
 # In production these would call the Helix internal API / database.
@@ -100,7 +100,7 @@ If the user asks for "failed builds", filter the results by status="failed" in y
 
 account_agent = LlmAgent(
     name="account_agent",
-    model=settings.LLM_MODEL,
+    model=make_llm(),
     instruction=ACCOUNT_INSTRUCTION,
     tools=[get_recent_builds, get_account_status],
     description="Answers account-specific questions: recent builds, usage, and account status.",

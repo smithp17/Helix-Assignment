@@ -5,10 +5,10 @@ from __future__ import annotations
 from google.adk.agents import LlmAgent
 from google.adk.tools.agent_tool import AgentTool
 
+from app.agents._model import make_llm
 from app.agents.account_agent import account_agent
 from app.agents.escalation_agent import escalation_agent
 from app.agents.knowledge_agent import knowledge_agent
-from app.config import settings
 
 # ── Guardrail tool (Extension E5) ─────────────────────────────────────────────
 
@@ -69,7 +69,7 @@ When routing, pass the full user message to the sub-agent unchanged.
 
 root_agent = LlmAgent(
     name="srop_root",
-    model=settings.LLM_MODEL,
+    model=make_llm(),
     instruction=ROOT_INSTRUCTION,
     tools=[
         AgentTool(agent=knowledge_agent),
