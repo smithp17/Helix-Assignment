@@ -47,7 +47,7 @@ def get_recent_builds(user_id: str, limit: int = 5) -> dict:
                 "commit_sha": rng.randint(0, 0xFFFFFFFF).__format__("08x"),
                 "duration_seconds": rng.randint(30, 600),
                 "created_at": datetime.now(timezone.utc)
-                .replace(hour=10 + i)
+                .replace(hour=(10 + i) % 24)
                 .isoformat(),
             }
         )
