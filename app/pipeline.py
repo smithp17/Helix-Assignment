@@ -35,8 +35,8 @@ APP_NAME = settings.APP_NAME
 
 _PII_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b"), "[EMAIL]"),
-    (re.compile(r"\b(?:\+?\d[\d\s\-().]{7,}\d)\b"), "[PHONE]"),
     (re.compile(r"\b\d{4}[- ]?\d{4}[- ]?\d{4}[- ]?\d{4}\b"), "[CARD]"),
+    (re.compile(r"\b(?:\+?\d[\d\s\-().]{7,}\d)\b"), "[PHONE]"),
     (re.compile(r"\b(?:ssn|social security)[:\s]*\d{3}-?\d{2}-?\d{4}\b", re.I), "[SSN]"),
     (re.compile(r"\b\d{9}\b"), "[ID_NUMBER]"),
 ]
